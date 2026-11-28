@@ -73,13 +73,23 @@ if (! function_exists('verify_csrf_token')) {
     }
 }
 
-if (! function_exists('csrf_field')) {
-    function csrf_field(): string
+if (! function_exists('csrf_hidden_field')) {
+    /**
+     * Render hidden CSRF inputs backed by the active hybrid/native session token.
+     */
+    function csrf_hidden_field(): string
     {
         $token = generate_csrf_token();
         $escaped = htmlspecialchars($token, ENT_QUOTES, 'UTF-8');
 
         return '<input type="hidden" name="csrf_token" value="'.$escaped.'">'
             .'<input type="hidden" name="_token" value="'.$escaped.'">';
+    }
+}
+
+if (! function_exists('csrf_field')) {
+    function csrf_field(): string
+    {
+        return csrf_hidden_field();
     }
 }

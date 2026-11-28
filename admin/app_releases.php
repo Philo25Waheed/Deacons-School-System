@@ -251,7 +251,7 @@ require_once __DIR__.'/../includes/navbar.php';
         <div class="glass-card" style="margin-bottom:2rem;">
             <h3 style="color:var(--royal-blue); font-weight:800; margin-bottom:1.25rem;">➕ نشر / إضافة إصدار جديد</h3>
             <form action="" method="POST" enctype="multipart/form-data">
-                <?= csrf_field() ?>
+                <?= csrf_hidden_field() ?>
                 <input type="hidden" name="action" value="create_release">
 
                 <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap:1rem;">
@@ -369,7 +369,7 @@ require_once __DIR__.'/../includes/navbar.php';
                                         <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
                                             <?php if ($rel['status'] !== 'published') { ?>
                                                 <form method="POST" style="display:inline;">
-                                                    <?= csrf_field() ?>
+                                                    <?= csrf_hidden_field() ?>
                                                     <input type="hidden" name="action" value="change_status">
                                                     <input type="hidden" name="release_id" value="<?= (int) $rel['id'] ?>">
                                                     <input type="hidden" name="new_status" value="published">
@@ -377,7 +377,7 @@ require_once __DIR__.'/../includes/navbar.php';
                                                 </form>
                                             <?php } else { ?>
                                                 <form method="POST" style="display:inline;">
-                                                    <?= csrf_field() ?>
+                                                    <?= csrf_hidden_field() ?>
                                                     <input type="hidden" name="action" value="change_status">
                                                     <input type="hidden" name="release_id" value="<?= (int) $rel['id'] ?>">
                                                     <input type="hidden" name="new_status" value="archived">
@@ -385,7 +385,7 @@ require_once __DIR__.'/../includes/navbar.php';
                                                 </form>
                                             <?php } ?>
                                             <form method="POST" style="display:inline;" onsubmit="return confirm('هل تريد حذف هذا الإصدار نهائياً؟');">
-                                                <?= csrf_field() ?>
+                                                <?= csrf_hidden_field() ?>
                                                 <input type="hidden" name="action" value="delete_release">
                                                 <input type="hidden" name="release_id" value="<?= (int) $rel['id'] ?>">
                                                 <button type="submit" class="btn btn-danger btn-sm">🗑️</button>
