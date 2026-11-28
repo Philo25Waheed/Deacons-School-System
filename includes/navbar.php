@@ -33,6 +33,11 @@ if ($user && isset($user['id'])) {
     </div>
 
     <div class="nav-actions" style="flex-shrink:0;">
+        <!-- Download Mobile App Link -->
+        <a href="<?= BASE_URL ?>download-app" class="btn btn-secondary btn-sm nav-download-btn" title="تحميل تطبيق الموبايل" style="white-space:nowrap;">
+            <span>📱</span><span class="nav-download-text"> التطبيق</span>
+        </a>
+
         <!-- Dark/Light Theme Toggle -->
         <button id="themeToggleBtn" class="btn btn-secondary btn-sm" title="تبديل المظهر">🌙</button>
 
@@ -68,4 +73,10 @@ if ($user && isset($user['id'])) {
             <a href="<?= BASE_URL ?>authentication/register.php" class="btn btn-gold btn-sm nav-btn-register">حساب جديد</a>
         <?php } ?>
     </div>
+    <?php if (isset($_SESSION['password_reset_reminder']) && $_SESSION['password_reset_reminder'] === true) { ?>
+        <div style="position:fixed; bottom:1rem; left:1rem; right:1rem; max-width:560px; margin:0 auto; z-index:9998; background:#fef3c7; border:1px solid #f59e0b; color:#92400e; padding:0.85rem 1rem; border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,0.15); display:flex; align-items:center; justify-content:space-between; gap:0.75rem; flex-wrap:wrap;">
+            <span style="font-size:0.88rem; font-weight:700;">⚠️ تم تسجيل دخولك بكلمة مرور مؤقتة. يرجى تغييرها الآن لحماية حسابك.</span>
+            <a href="<?= BASE_URL ?>profile.php#password" class="btn btn-gold btn-sm" style="font-weight:800;">تغيير كلمة المرور</a>
+        </div>
+    <?php } ?>
 </header>

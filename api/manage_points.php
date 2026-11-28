@@ -42,13 +42,17 @@ try {
     $stmt = $db->prepare('INSERT INTO points (student_id, servant_id, points, type, reason) VALUES (?, ?, ?, ?, ?)');
     $stmt->execute([$studentId, $servantId, $points, $type, $reason]);
 
-    // Send Notification to Student
+    // Send Notification & Email to Student and Linked Parents
     $typeLabel = ($type === 'positive') ? 'إضافة طايو تشجيعي' : 'خصم طايو';
     $sign = ($type === 'positive') ? '+' : '-';
     $notifMsg = "تم {$typeLabel} ({$sign}{$points} طايو) - السبب: {$reason}";
 
-    $notifStmt = $db->prepare("INSERT INTO notifications (user_id, title, message) VALUES (?, 'تحديث رصيد الطايو', ?)");
-    $notifStmt->execute([$studentId, $notifMsg]);
+    notify_and_email_users(
+        get_student_and_parents_recipients((int) $studentId, $db),
+        'تحديث رصيد الطايو ⭐',
+        $notifMsg,
+        $db
+    );
 
     if (function_exists('log_action')) {
         log_action($servantId, 'POINTS_UPDATED', "{$typeLabel} ({$points}) for student ID {$studentId}");

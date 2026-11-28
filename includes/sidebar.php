@@ -74,6 +74,9 @@ $sidebarCoptic = function_exists('getCopticDateDetails') ? getCopticDateDetails(
         <a href="<?= BASE_URL ?>admin/announcements.php" class="sidebar-link <?= ($currentPage === 'announcements.php') ? 'active' : '' ?>">
             <span class="icon">📢</span> الإعلانات والتنبيهات
         </a>
+        <a href="<?= BASE_URL ?>admin/app_releases.php" class="sidebar-link <?= ($currentPage === 'app_releases.php') ? 'active' : '' ?>">
+            <span class="icon">📲</span> إصدارات تطبيق الموبايل
+        </a>
         <a href="<?= BASE_URL ?>admin/audit_logs.php" class="sidebar-link <?= ($currentPage === 'audit_logs.php') ? 'active' : '' ?>">
             <span class="icon">🛡️</span> سجل الأمان والأحداث
         </a>
@@ -178,6 +181,9 @@ $sidebarCoptic = function_exists('getCopticDateDetails') ? getCopticDateDetails(
     <?php } ?>
 
     <div style="margin-top:auto; padding-top:1rem; border-top:1px solid var(--border-color); display:flex; flex-direction:column; gap:0.25rem;">
+        <a href="<?= BASE_URL ?>download-app" class="sidebar-link <?= ($currentPage === 'download-app.php') ? 'active' : '' ?>">
+            <span class="icon">📱</span> تحميل تطبيق الموبايل
+        </a>
         <a href="<?= BASE_URL ?>profile.php" class="sidebar-link <?= ($currentPage === 'profile.php') ? 'active' : '' ?>">
             <span class="icon">⚙️</span> تعديل الملف الشخصي
         </a>

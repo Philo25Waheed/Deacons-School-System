@@ -15,11 +15,26 @@ return [
     |
     */
 
-    'paths' => ['api/*', 'sanctum/csrf-cookie', '*'],
+    'paths' => ['api/*', 'sanctum/csrf-cookie', 'broadcasting/auth', '*'],
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => explode(',', env('CORS_ALLOWED_ORIGINS', '*')),
+    'allowed_origins' => (static function (): array {
+        $raw = trim((string) env('CORS_ALLOWED_ORIGINS', '*'));
+        if ($raw === '' || $raw === '*') {
+            return ['*'];
+        }
+
+        return array_values(array_unique(array_filter(array_merge(
+            array_map('trim', explode(',', $raw)),
+            [
+                'capacitor://localhost',
+                'ionic://localhost',
+                'http://localhost',
+                'https://localhost',
+            ]
+        ))));
+    })(),
 
     'allowed_origins_patterns' => [],
 

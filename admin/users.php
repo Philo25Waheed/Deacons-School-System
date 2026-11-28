@@ -12,22 +12,93 @@ $db = getDB();
 $message = '';
 $error = '';
 
-// Handle Status Toggle via POST (Activate / Suspend / Delete)
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && isset($_POST['user_id'])) {
+// Handle POST actions (Add User, Activate, Suspend, Delete, Transfer)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     $csrfToken = $_POST['csrf_token'] ?? '';
     if (verify_csrf_token($csrfToken)) {
-        $targetId = filter_input(INPUT_POST, 'user_id', FILTER_VALIDATE_INT);
         $action = sanitize($_POST['action']);
 
+        if ($action === 'sync_parent_links') {
+            $createdCount = sync_all_parent_student_links($db);
+            log_action($_SESSION['user']['id'], 'SYNC_PARENT_LINKS', "Synced parent-student links ({$createdCount} new)");
+            $_SESSION['flash_success'] = $createdCount > 0
+                ? "تمت مزامنة الربط بنجاح: تم إنشاء {$createdCount} ربط جديد بين أولياء الأمور والشمامسة."
+                : 'تم فحص جميع الحسابات: كافة الروابط المتطابقة برقم الهاتف محدثة بالفعل.';
+            header('Location: '.BASE_URL.'admin/users.php');
+            exit;
+        }
+
+        if ($action === 'add_user') {
+            $fullName = sanitize($_POST['full_name'] ?? '');
+            $phone = normalize_phone($_POST['phone'] ?? '');
+            $email = sanitize($_POST['email'] ?? '');
+            $password = $_POST['password'] ?? 'Admin@123456';
+            $role = sanitize($_POST['role'] ?? 'servant');
+            $stageId = filter_input(INPUT_POST, 'stage_id', FILTER_VALIDATE_INT) ?: null;
+            $gradeId = filter_input(INPUT_POST, 'grade_id', FILTER_VALIDATE_INT) ?: null;
+            $classId = filter_input(INPUT_POST, 'class_id', FILTER_VALIDATE_INT) ?: null;
+            $deaconRank = sanitize($_POST['deacon_rank'] ?? '');
+
+            if (! in_array($role, ['student', 'servant', 'parent', 'admin'], true)) {
+                $role = 'servant';
+            }
+
+            if (! empty($fullName) && ! empty($phone)) {
+                $phoneVariants = phone_lookup_variants($phone);
+                $phonePlaceholders = implode(', ', array_fill(0, count($phoneVariants), '?'));
+                $chk = $db->prepare("SELECT id FROM users WHERE phone IN ({$phonePlaceholders}) OR (email IS NOT NULL AND email = ? AND email != '')");
+                $chk->execute(array_merge($phoneVariants, [$email]));
+                if ($chk->fetch()) {
+                    $_SESSION['flash_error'] = 'رقم الهاتف أو البريد الإلكتروني مسجل بالفعل لمستخدم آخر.';
+                } else {
+                    $hashed = password_hash($password, PASSWORD_DEFAULT);
+                    $qrToken = generate_unique_user_code($role, $db);
+                    $ins = $db->prepare("
+                        INSERT INTO users (full_name, phone, email, password, role, status, stage_id, grade_id, class_id, deacon_rank, qr_code_token, profile_pic)
+                        VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, 'default-avatar.png')
+                    ");
+                    $ins->execute([
+                        $fullName, $phone, ! empty($email) ? $email : null, $hashed, $role,
+                        $stageId, $gradeId, $classId, ! empty($deaconRank) ? $deaconRank : null, $qrToken,
+                    ]);
+                    $newUid = (int) $db->lastInsertId();
+
+                    if ($role === 'servant' && $classId) {
+                        $db->prepare('INSERT IGNORE INTO servant_classes (servant_id, class_id) VALUES (?, ?)')->execute([$newUid, $classId]);
+                    }
+
+                    if (function_exists('log_action')) {
+                        log_action($_SESSION['user']['id'], 'USER_CREATED_BY_ADMIN', "Admin created active {$role} {$fullName} (ID: {$newUid})");
+                    }
+
+                    $_SESSION['flash_success'] = "تم إضافة المستخدم ({$fullName}) وتفعيله بنجاح.";
+                }
+            } else {
+                $_SESSION['flash_error'] = 'يرجى إدخال الاسم بالكامل ورقم الهاتف.';
+            }
+            header('Location: '.BASE_URL.'admin/users.php');
+            exit;
+        }
+
+        $targetId = filter_input(INPUT_POST, 'user_id', FILTER_VALIDATE_INT);
         if ($targetId && $targetId != $_SESSION['user']['id']) {
             if ($action === 'activate') {
                 $db->prepare("UPDATE users SET status = 'active' WHERE id = ?")->execute([$targetId]);
+
+                // Auto-sync servant into servant_classes if they have an assigned class
+                $srvStmt = $db->prepare('SELECT role, class_id FROM users WHERE id = ?');
+                $srvStmt->execute([$targetId]);
+                $srvRow = $srvStmt->fetch();
+                if ($srvRow && $srvRow['role'] === 'servant' && ! empty($srvRow['class_id'])) {
+                    $db->prepare('INSERT IGNORE INTO servant_classes (servant_id, class_id) VALUES (?, ?)')->execute([$targetId, $srvRow['class_id']]);
+                }
+
                 if (function_exists('log_action')) {
                     log_action($_SESSION['user']['id'], 'USER_ACTIVATED', "Activated user ID {$targetId}");
                 }
                 $db->prepare("INSERT INTO notifications (user_id, title, message) VALUES (?, 'تفعيل الحساب 🎉', 'تمت الموافقة على حسابك وتفعيله بنجاح من قِبل إدارة مدرسة الشهيد إسطفانوس!')")
                     ->execute([$targetId]);
-                $_SESSION['flash_success'] = 'تم تفعيل الحساب وإشعار المستخدم بنجاح!';
+                $_SESSION['flash_success'] = 'تم تفعيل الحساب وإسناد الصلاحيات بنجاح!';
             } elseif ($action === 'suspend') {
                 $db->prepare("UPDATE users SET status = 'suspended' WHERE id = ?")->execute([$targetId]);
                 if (function_exists('log_action')) {
@@ -40,6 +111,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && isset($_
                     log_action($_SESSION['user']['id'], 'USER_DELETED', "Deleted user ID {$targetId}");
                 }
                 $_SESSION['flash_success'] = 'تم حذف المستخدم نهائياً.';
+            } elseif ($action === 'reset_password') {
+                $resetInfo = admin_reset_user_password((int) $targetId, (int) $_SESSION['user']['id'], $db);
+                if ($resetInfo) {
+                    $_SESSION['flash_success'] = 'تم تعيين كلمة مرور مؤقتة للمستخدم <strong>'.sanitize($resetInfo['full_name'])."</strong>: <code>{$resetInfo['temp_password']}</code> — <a href=\"{$resetInfo['whatsapp_url']}\" target=\"_blank\" style=\"color:#15803d; text-decoration:underline; font-weight:800;\">إرسال عبر واتساب 💬</a>";
+                }
             } elseif ($action === 'transfer_class') {
                 $newClassId = filter_input(INPUT_POST, 'class_id', FILTER_VALIDATE_INT);
                 if ($newClassId) {
@@ -160,7 +236,13 @@ require_once __DIR__.'/../includes/navbar.php';
                 <p style="color:var(--text-muted); font-size:0.92rem; margin:0;">إضافة، تفعيل، إيقاف، وتعديل بيانات الشمامسة والخدام وأولياء الأمور (إجمالي: <?= count($users) ?>)</p>
             </div>
             <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-                <a href="<?= BASE_URL ?>admin/transfer.php" class="btn btn-gold btn-sm">🔄 نقل وتوزيع الفصول</a>
+                <button onclick="openAddUserModal()" class="btn btn-gold btn-sm" style="font-weight:800;">➕ إضافة خادم / مستخدم جديد</button>
+                <form method="POST" action="" style="display:inline;">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="sync_parent_links">
+                    <button type="submit" class="btn btn-primary btn-sm" style="font-weight:700;">🔗 مزامنة ربط أولياء الأمور</button>
+                </form>
+                <a href="<?= BASE_URL ?>admin/transfer.php" class="btn btn-secondary btn-sm">🔄 نقل وتوزيع الفصول</a>
                 <a href="<?= BASE_URL ?>admin/import_students.php" class="btn btn-primary btn-sm">📥 استيراد شمامسة</a>
                 <a href="<?= BASE_URL ?>api/export.php?type=students" class="btn btn-secondary btn-sm">📊 تصدير Excel</a>
                 <button onclick="window.print()" class="btn btn-secondary btn-sm">🖨️ طباعة</button>
@@ -326,6 +408,12 @@ require_once __DIR__.'/../includes/navbar.php';
                                             </form>
                                         <?php } ?>
                                         <?php if ($u['id'] != $_SESSION['user']['id']) { ?>
+                                            <form method="POST" action="" style="display:inline;" onsubmit="return confirm('هل تريد إنشاء كلمة مرور مؤقتة جديدة لهذا المستخدم؟');">
+                                                <?= csrf_field() ?>
+                                                <input type="hidden" name="action" value="reset_password">
+                                                <input type="hidden" name="user_id" value="<?= (int) $u['id'] ?>">
+                                                <button type="submit" class="btn btn-secondary btn-sm" style="padding:0.35rem 0.6rem; font-size:0.8rem;" title="إعادة تعيين كلمة المرور">🔑</button>
+                                            </form>
                                             <form method="POST" action="" style="display:inline;" onsubmit="return confirm('هل أنت متأكد من الحذف النهائي؟');">
                                                 <?= csrf_field() ?>
                                                 <input type="hidden" name="action" value="delete">
@@ -402,8 +490,149 @@ require_once __DIR__.'/../includes/navbar.php';
     </div>
 </div>
 
+<!-- Add User Modal -->
+<div id="addUserModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.65); backdrop-filter:blur(4px); z-index:9999; align-items:center; justify-content:center; padding:1rem;">
+    <div class="glass-card" style="max-width:540px; width:100%; max-height:90vh; overflow-y:auto; background:var(--bg-card); border:2px solid var(--gold); border-radius:var(--radius-md); padding:1.75rem; box-shadow:0 20px 40px rgba(0,0,0,0.3);">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.25rem; border-bottom:1px solid var(--border-color); padding-bottom:0.75rem;">
+            <h3 style="color:var(--royal-blue); margin:0; font-size:1.25rem; font-weight:800; display:flex; align-items:center; gap:0.5rem;">
+                <span>👤</span> إضافة مستخدم / خادم جديد
+            </h3>
+            <button type="button" onclick="closeAddUserModal()" style="background:none; border:none; font-size:1.5rem; cursor:pointer; color:var(--text-muted);">&times;</button>
+        </div>
+
+        <form action="" method="POST">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="add_user">
+
+            <div class="form-group" style="margin-bottom:0.9rem;">
+                <label class="form-label" style="font-weight:700;">نوع الحساب / الدور *</label>
+                <select name="role" id="add_user_role" class="form-control" required onchange="toggleAddUserRoleFields()">
+                    <option value="servant">خادم (Servant)</option>
+                    <option value="student">شماس / طالب (Student)</option>
+                    <option value="parent">ولي أمر (Parent)</option>
+                    <option value="admin">مدير نظام (Admin)</option>
+                </select>
+            </div>
+
+            <div class="form-group" style="margin-bottom:0.9rem;">
+                <label class="form-label" style="font-weight:700;">الاسم بالكامل *</label>
+                <input type="text" name="full_name" class="form-control" placeholder="الاسم الرباعي" required>
+            </div>
+
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:0.75rem; margin-bottom:0.9rem;">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label" style="font-weight:700;">رقم الهاتف *</label>
+                    <input type="text" name="phone" class="form-control" placeholder="01XXXXXXXXX" required>
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label" style="font-weight:700;">كلمة المرور</label>
+                    <input type="text" name="password" class="form-control" value="Admin@123456" placeholder="Admin@123456">
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom:0.9rem;">
+                <label class="form-label" style="font-weight:700;">البريد الإلكتروني (اختياري)</label>
+                <input type="email" name="email" class="form-control" placeholder="example@church.com">
+            </div>
+
+            <div id="addUserClassFields" style="background:var(--bg-primary); padding:1rem; border-radius:var(--radius-sm); border:1px solid var(--border-color); margin-bottom:1.25rem;">
+                <div style="font-size:0.85rem; font-weight:700; color:var(--royal-blue); margin-bottom:0.6rem;">التسكين في الفصل والمرحلة (للخدام والشمامسة):</div>
+                <div class="form-group" style="margin-bottom:0.6rem;">
+                    <label class="form-label">المرحلة الدراسية</label>
+                    <select id="add_user_stage_id" name="stage_id" class="form-control" onchange="onAddUserStageChange()">
+                        <option value="">اختر المرحلة...</option>
+                        <?php foreach ($stages as $s) { ?>
+                            <option value="<?= $s['id'] ?>"><?= sanitize($s['name_ar']) ?></option>
+                        <?php } ?>
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom:0.6rem;">
+                    <label class="form-label">الصف الدراسي</label>
+                    <select id="add_user_grade_id" name="grade_id" class="form-control" onchange="onAddUserGradeChange()">
+                        <option value="">اختر الصف...</option>
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label">الفصل الدراسي</label>
+                    <select id="add_user_class_id" name="class_id" class="form-control">
+                        <option value="">اختر الفصل...</option>
+                    </select>
+                </div>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end; gap:0.75rem;">
+                <button type="button" class="btn btn-secondary" onclick="closeAddUserModal()">إلغاء</button>
+                <button type="submit" class="btn btn-gold" style="font-weight:800;">حفظ وتفعيل المستخدم 🚀</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <script>
 const baseUrl = '<?= BASE_URL ?>';
+
+function openAddUserModal() {
+    document.getElementById('addUserModal').style.display = 'flex';
+}
+
+function closeAddUserModal() {
+    document.getElementById('addUserModal').style.display = 'none';
+}
+
+function toggleAddUserRoleFields() {
+    const role = document.getElementById('add_user_role').value;
+    const classFields = document.getElementById('addUserClassFields');
+    if (role === 'servant' || role === 'student') {
+        classFields.style.display = 'block';
+    } else {
+        classFields.style.display = 'none';
+    }
+}
+
+function onAddUserStageChange() {
+    const stageId = document.getElementById('add_user_stage_id').value;
+    const gradeSelect = document.getElementById('add_user_grade_id');
+    const classSelect = document.getElementById('add_user_class_id');
+
+    gradeSelect.innerHTML = '<option value="">اختر الصف...</option>';
+    classSelect.innerHTML = '<option value="">اختر الفصل...</option>';
+
+    if (!stageId) return;
+
+    fetch(`${baseUrl}api/get_grades.php?stage_id=${stageId}`)
+        .then(res => res.json())
+        .then(res => {
+            if (res.status === 'success' && res.data) {
+                res.data.forEach(g => {
+                    const opt = document.createElement('option');
+                    opt.value = g.id;
+                    opt.textContent = g.name_ar;
+                    gradeSelect.appendChild(opt);
+                });
+            }
+        });
+}
+
+function onAddUserGradeChange() {
+    const gradeId = document.getElementById('add_user_grade_id').value;
+    const classSelect = document.getElementById('add_user_class_id');
+
+    classSelect.innerHTML = '<option value="">اختر الفصل...</option>';
+    if (!gradeId) return;
+
+    fetch(`${baseUrl}api/get_classes.php?grade_id=${gradeId}`)
+        .then(res => res.json())
+        .then(res => {
+            if (res.status === 'success' && res.data) {
+                res.data.forEach(c => {
+                    const opt = document.createElement('option');
+                    opt.value = c.id;
+                    opt.textContent = c.name_ar;
+                    classSelect.appendChild(opt);
+                });
+            }
+        });
+}
 
 function openTransferModal(userData) {
     document.getElementById('modal_user_id').value = userData.id;
@@ -473,9 +702,12 @@ function onModalGradeChange() {
         });
 }
 
-// Close modal on escape key
+// Close modals on escape key
 document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeTransferModal();
+    if (e.key === 'Escape') {
+        closeTransferModal();
+        closeAddUserModal();
+    }
 });
 </script>
 

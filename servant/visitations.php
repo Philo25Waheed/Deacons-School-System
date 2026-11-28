@@ -33,10 +33,27 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $type = sanitize($_POST['type'] ?? 'phone_call');
         $notes = sanitize($_POST['notes'] ?? '');
         $visitDate = sanitize($_POST['visit_date'] ?? date('Y-m-d'));
+        $rawLat = filter_input(INPUT_POST, 'latitude', FILTER_VALIDATE_FLOAT);
+        $rawLng = filter_input(INPUT_POST, 'longitude', FILTER_VALIDATE_FLOAT);
+        $rawAcc = filter_input(INPUT_POST, 'location_accuracy', FILTER_VALIDATE_FLOAT);
+
+        $latitude = ($rawLat !== false && $rawLat !== null && $rawLat >= -90 && $rawLat <= 90) ? round((float) $rawLat, 7) : null;
+        $longitude = ($rawLng !== false && $rawLng !== null && $rawLng >= -180 && $rawLng <= 180) ? round((float) $rawLng, 7) : null;
+        $accuracy = ($rawAcc !== false && $rawAcc !== null && $rawAcc >= 0) ? round((float) $rawAcc, 1) : null;
+        if ($latitude === null || $longitude === null) {
+            $latitude = null;
+            $longitude = null;
+            $accuracy = null;
+        }
 
         if ($studentId && can_servant_access_student($servantId, $studentId, $_SESSION['user']['role'])) {
-            $stmt = $db->prepare('INSERT INTO pastoral_visitations (student_id, servant_id, type, notes, visit_date) VALUES (?, ?, ?, ?, ?)');
-            $stmt->execute([$studentId, $servantId, $type, $notes, $visitDate]);
+            try {
+                $stmt = $db->prepare('INSERT INTO pastoral_visitations (student_id, servant_id, type, notes, visit_date, latitude, longitude, location_accuracy) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+                $stmt->execute([$studentId, $servantId, $type, $notes, $visitDate, $latitude, $longitude, $accuracy]);
+            } catch (Throwable $e) {
+                $stmt = $db->prepare('INSERT INTO pastoral_visitations (student_id, servant_id, type, notes, visit_date) VALUES (?, ?, ?, ?, ?)');
+                $stmt->execute([$studentId, $servantId, $type, $notes, $visitDate]);
+            }
 
             $_SESSION['flash_success'] = 'تم تسجيل الافتقاد الرعوي للشماس بنجاح!';
         } else {
@@ -214,7 +231,16 @@ require_once __DIR__.'/../includes/navbar.php';
                                         </span>
                                     </td>
                                     <td><?= format_arabic_date($vis['visit_date']) ?></td>
-                                    <td><?= sanitize($vis['notes']) ?></td>
+                                    <td>
+                                        <?= sanitize($vis['notes']) ?>
+                                        <?php if (! empty($vis['latitude']) && ! empty($vis['longitude'])) { ?>
+                                            <div style="margin-top:0.3rem;">
+                                                <a href="https://maps.google.com/?q=<?= urlencode($vis['latitude'].','.$vis['longitude']) ?>" target="_blank" rel="noopener noreferrer" class="badge badge-success" style="font-size:0.75rem;">
+                                                    📍 موقع الزيارة (±<?= (int) ($vis['location_accuracy'] ?? 0) ?>م)
+                                                </a>
+                                            </div>
+                                        <?php } ?>
+                                    </td>
                                 </tr>
                             <?php } ?>
                         <?php } ?>
@@ -252,6 +278,19 @@ require_once __DIR__.'/../includes/navbar.php';
             <div class="form-group">
                 <label class="form-label" for="notes">ملاحظات الافتقاد وتوصيات المتابعة *</label>
                 <textarea id="notes" name="notes" class="form-control" rows="3" placeholder="اكتب نتائج المكالمة أو الزيارة وتشجيع الشماس..." required></textarea>
+            </div>
+
+            <div class="form-group" style="background:var(--bg-primary); padding:0.75rem; border-radius:var(--radius-sm); border:1px dashed var(--border-color);">
+                <input type="hidden" name="latitude" id="visitLat" value="">
+                <input type="hidden" name="longitude" id="visitLng" value="">
+                <input type="hidden" name="location_accuracy" id="visitAcc" value="">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-secondary btn-sm" data-gps-capture="true">
+                        📍 إرفاق الموقع الحالي للزيارة (اختياري)
+                    </button>
+                    <small style="color:var(--text-muted); font-size:0.78rem;">يُطلب الموقع عند الضغط فقط</small>
+                </div>
+                <div data-gps-status style="font-size:0.8rem; margin-top:0.4rem; font-weight:600;"></div>
             </div>
 
             <div style="display:flex; justify-content:flex-end; gap:0.75rem; margin-top:1.25rem;">

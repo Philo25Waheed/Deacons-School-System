@@ -37,7 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'رمز CSRF غير صالح.';
     } else {
         $fullName = sanitize($_POST['full_name'] ?? '');
-        $phone = sanitize($_POST['phone'] ?? '');
+        $phone = normalize_phone($_POST['phone'] ?? '');
         $email = sanitize($_POST['email'] ?? '');
         $gender = sanitize($_POST['gender'] ?? ($user['gender'] ?? 'male'));
         $address = sanitize($_POST['address'] ?? '');
@@ -46,9 +46,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $deaconRank = (($user['role'] ?? '') === 'student' && $gender === 'male') ? sanitize($_POST['deacon_rank'] ?? 'إبصالتس (مرتل)') : null;
 
         $fatherName = sanitize($_POST['father_name'] ?? '');
-        $fatherPhone = sanitize($_POST['father_phone'] ?? '');
+        $fatherPhone = normalize_phone($_POST['father_phone'] ?? '');
         $motherName = sanitize($_POST['mother_name'] ?? '');
-        $motherPhone = sanitize($_POST['mother_phone'] ?? '');
+        $motherPhone = normalize_phone($_POST['mother_phone'] ?? '');
 
         $currentPassword = $_POST['current_password'] ?? '';
         $newPassword = $_POST['new_password'] ?? '';
@@ -56,31 +56,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (empty($fullName) || empty($phone)) {
             $error = 'يرجى إدخال الاسم ورقم الهاتف.';
+        } elseif (! is_valid_egyptian_phone($phone)) {
+            $error = 'رقم الهاتف الشخصي غير صحيح. يجب أن يكون 11 رقماً ويبدأ بـ 010 أو 011 أو 012 أو 015.';
+        } elseif ((! empty($fatherPhone) && ! is_valid_egyptian_phone($fatherPhone)) || (! empty($motherPhone) && ! is_valid_egyptian_phone($motherPhone))) {
+            $error = 'رقم هاتف الأب أو الأم غير صحيح. يجب أن يكون 11 رقماً ويبدأ بـ 010 أو 011 أو 012 أو 015.';
         } else {
             // Check email or phone duplicate for other users
-            $dupStmt = $db->prepare("SELECT id FROM users WHERE (phone = ? OR (email IS NOT NULL AND email = ? AND email != '')) AND id != ?");
-            $dupStmt->execute([$phone, $email, $userId]);
+            $phoneVariants = phone_lookup_variants($phone);
+            $phonePlaceholders = implode(', ', array_fill(0, count($phoneVariants), '?'));
+            $dupStmt = $db->prepare("SELECT id FROM users WHERE (phone IN ({$phonePlaceholders}) OR (email IS NOT NULL AND email = ? AND email != '')) AND id != ?");
+            $dupStmt->execute(array_merge($phoneVariants, [$email, $userId]));
             if ($dupStmt->fetch()) {
                 $error = 'رقم الهاتف أو البريد الإلكتروني مستخدم بالفعل بحساب آخر.';
             } else {
                 // Profile Pic Upload
                 $profilePic = $user['profile_pic'] ?? null;
                 if (empty($error) && isset($_FILES['profile_pic']) && $_FILES['profile_pic']['error'] === UPLOAD_ERR_OK) {
-                    $tmpPath = $_FILES['profile_pic']['tmp_name'];
-                    $ext = strtolower(pathinfo($_FILES['profile_pic']['name'], PATHINFO_EXTENSION));
-                    $allowedExts = ['jpg', 'jpeg', 'png', 'webp'];
-                    $allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];
-                    $finfoMime = function_exists('mime_content_type') ? mime_content_type($tmpPath) : 'image/jpeg';
-
-                    if (in_array($ext, $allowedExts, true) && in_array($finfoMime, $allowedMimes, true) && @getimagesize($tmpPath) !== false) {
-                        $profilePic = 'avatar_'.$userId.'_'.time().'.'.$ext;
-                        $targetDir = __DIR__.'/uploads/profile/';
-                        if (! is_dir($targetDir)) {
-                            mkdir($targetDir, 0777, true);
-                        }
-                        move_uploaded_file($tmpPath, $targetDir.$profilePic);
-                    } else {
-                        $error = 'نوع ملف الصورة غير صالح. يرجى رفع صورة حقيقية بصيغة JPG أو PNG أو WebP فقط.';
+                    $uploadResult = upload_profile_image($_FILES['profile_pic'], 'avatar_'.$userId);
+                    if ($uploadResult['error'] !== null) {
+                        $error = $uploadResult['error'];
+                    } elseif ($uploadResult['filename'] !== null) {
+                        $profilePic = $uploadResult['filename'];
                     }
                 }
 
@@ -90,8 +86,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (! empty($newPassword)) {
                     if (empty($currentPassword) || ! password_verify($currentPassword, $user['password'])) {
                         $error = 'كلمة المرور الحالية غير صحيحة.';
-                    } elseif (strlen($newPassword) < 6) {
-                        $error = 'كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل.';
+                    } elseif (strlen($newPassword) < 8) {
+                        $error = 'كلمة المرور الجديدة يجب أن لا تقل عن 8 أحرف.';
                     } elseif ($newPassword !== $confirmPassword) {
                         $error = 'تأكيد كلمة المرور غير متطابق.';
                     } else {
@@ -135,6 +131,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ], $passwordParams, [$userId]);
 
                     $db->prepare($updateSql)->execute($params);
+                    if (! empty($passwordParams)) {
+                        log_action((int) $userId, 'PASSWORD_CHANGED', 'User changed password from profile');
+                        unset($_SESSION['password_reset_reminder']);
+                    }
+                    auto_link_parents((int) $userId);
 
                     // Re-sync session data
                     $_SESSION['user']['full_name'] = $fullName;

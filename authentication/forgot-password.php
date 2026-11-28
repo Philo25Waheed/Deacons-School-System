@@ -1,5 +1,4 @@
 <?php
-use Illuminate\Support\Facades\RateLimiter;
 
 $pageTitle = 'استعادة كلمة المرور';
 require_once __DIR__.'/../config/config.php';
@@ -11,53 +10,48 @@ require_once __DIR__.'/../includes/helpers.php';
 $msg = '';
 $error = '';
 
-$isLaravelBound = function_exists('app') && app()->bound('request');
-$isPost = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' || ($isLaravelBound && request()->isMethod('POST'));
-
-if ($isPost) {
+if (is_post_request()) {
     $csrfToken = $_POST['csrf_token'] ?? '';
-    $clientIp = $isLaravelBound ? request()->ip() : ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
-    $throttleKey = 'forgot-pw:'.$clientIp;
-    $hasLaravelRateLimiter = function_exists('app') && app()->bound('rate_limiter');
+    $throttleKey = 'forgot-pw:'.get_client_ip();
+    $remainingSeconds = rate_limit_check($throttleKey, 5, 900);
 
-    $isThrottled = false;
-    $remainingSeconds = 0;
-
-    if ($hasLaravelRateLimiter) {
-        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
-            $remainingSeconds = RateLimiter::availableIn($throttleKey);
-            $isThrottled = true;
-        }
-    } else {
-        $attempts = $_SESSION['forgot_attempts'][$throttleKey] ?? ['count' => 0, 'last_attempt' => 0];
-        if ($attempts['count'] >= 5 && (time() - $attempts['last_attempt']) < 900) {
-            $remainingSeconds = 900 - (time() - $attempts['last_attempt']);
-            $isThrottled = true;
-        }
-    }
-
-    if ($isThrottled) {
+    if ($remainingSeconds > 0) {
         $minutes = max(1, (int) ceil($remainingSeconds / 60));
         $error = "تم تجاوز الحد الأقصى لمحاولات الاستعادة. يرجى الانتظار {$minutes} دقيقة.";
     } elseif (! verify_csrf_token($csrfToken)) {
         $error = 'رمز CSRF غير صالح. يرجى إعادة المحاولة.';
     } else {
-        if ($hasLaravelRateLimiter) {
-            RateLimiter::hit($throttleKey, 900);
-        } else {
-            $prevCount = $_SESSION['forgot_attempts'][$throttleKey]['count'] ?? 0;
-            $_SESSION['forgot_attempts'][$throttleKey] = [
-                'count' => $prevCount + 1,
-                'last_attempt' => time(),
-            ];
-        }
+        rate_limit_hit($throttleKey, 900);
         $identity = sanitize($_POST['identity'] ?? '');
         if (! empty($identity)) {
-            if (function_exists('log_action')) {
-                log_action(null, 'PASSWORD_RESET_REQUEST', "Requested password reset for: {$identity}");
+            $db = getDB();
+            $isEmail = filter_var($identity, FILTER_VALIDATE_EMAIL) !== false;
+            if ($isEmail) {
+                $uStmt = $db->prepare('SELECT id, full_name, phone FROM users WHERE email = ? LIMIT 1');
+                $uStmt->execute([$identity]);
+            } else {
+                $variants = phone_lookup_variants(normalize_phone($identity));
+                if ($variants === []) {
+                    $variants = [$identity];
+                }
+                $placeholders = implode(', ', array_fill(0, count($variants), '?'));
+                $uStmt = $db->prepare("SELECT id, full_name, phone FROM users WHERE (email = ? OR phone IN ({$placeholders})) LIMIT 1");
+                $uStmt->execute(array_merge([$identity], $variants));
+            }
+            $foundUser = $uStmt->fetch();
+
+            if ($foundUser) {
+                log_action((int) $foundUser['id'], 'PASSWORD_RESET_REQUEST', "Requested password reset for: {$identity}");
+                notify_admins(
+                    'طلب استعادة كلمة المرور 🔑',
+                    "طلب المستخدم {$foundUser['full_name']} ({$foundUser['phone']}) إعادة تعيين كلمة المرور من صفحة تسجيل الدخول.",
+                    $db
+                );
+            } else {
+                log_action(null, 'PASSWORD_RESET_REQUEST', "Requested password reset for unknown identity: {$identity}");
             }
         }
-        $msg = 'إذا كان رقم الهاتف أو البريد الإلكتروني مسجلاً لدينا، فتم إرسال تعليمات إعادة تعيين كلمة المرور أو يرجى التواصل مع الخادم المسؤول.';
+        $msg = 'إذا كان رقم الهاتف أو البريد الإلكتروني مسجلاً لدينا، فتم إرسال طلب إعادة تعيين كلمة المرور إلى إدارة المدرسة وسيتم التواصل معك قريباً.';
     }
 }
 

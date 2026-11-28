@@ -1,6 +1,7 @@
 <?php
 
 use App\Providers\AppServiceProvider;
+use App\Providers\BroadcastServiceProvider;
 use App\Providers\RouteServiceProvider;
 use Illuminate\Support\ServiceProvider;
 
@@ -129,6 +130,8 @@ return [
 
     'providers' => ServiceProvider::defaultProviders()->merge([
         AppServiceProvider::class,
+        BroadcastServiceProvider::class,
+        BroadcastServiceProvider::class,
         RouteServiceProvider::class,
     ])->toArray(),
 

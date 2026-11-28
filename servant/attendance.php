@@ -459,6 +459,7 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 
-<script src="<?= BASE_URL ?>assets/js/qr-scanner.js"></script>
+<script src="<?= BASE_URL ?>assets/js/vendor/jsQR.js"></script>
+<script src="<?= BASE_URL ?>assets/js/qr-scanner.js?v=<?= file_exists(__DIR__.'/../assets/js/qr-scanner.js') ? filemtime(__DIR__.'/../assets/js/qr-scanner.js') : '2.0' ?>"></script>
 
 <?php require_once __DIR__.'/../includes/footer.php'; ?>

@@ -53,8 +53,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (! isset($_POST['action']) || $_POS
         $stmt = $db->prepare('INSERT INTO announcements (title, content, target_type, created_by) VALUES (?, ?, ?, ?)');
         $stmt->execute([$title, $content, $targetType, $_SESSION['user']['id']]);
 
-        // Send internal notifications based on target type
-        $query = "SELECT id FROM users WHERE status = 'active'";
+        // Send internal notifications & emails based on target type
+        $query = "SELECT id, full_name, email FROM users WHERE status = 'active'";
         if ($targetType === 'students') {
             $query .= " AND role = 'student'";
         } elseif ($targetType === 'servants') {
@@ -64,10 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (! isset($_POST['action']) || $_POS
         }
 
         $targetUsers = $db->query($query)->fetchAll();
-        $notifStmt = $db->prepare('INSERT INTO notifications (user_id, title, message) VALUES (?, ?, ?)');
-        foreach ($targetUsers as $tu) {
-            $notifStmt->execute([$tu['id'], $title, $content]);
-        }
+        notify_and_email_users($targetUsers, $title, $content, $db);
 
         $_SESSION['flash_success'] = 'تم نشر التنبيه وإرسال الإشعارات لجميع المستهدفين بنجاح!';
         header('Location: '.BASE_URL.'admin/announcements.php');

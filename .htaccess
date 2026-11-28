@@ -9,23 +9,32 @@
     RewriteRule ^assets/ - [L]
     RewriteRule ^uploads/ - [L]
 
-    # 2. Block access to hidden files (.env, .git, etc.)
-    RewriteRule (^|/)\. - [F,L]
+    # 2. Block access to hidden files (.env, .git, etc.) while allowing ACME/assetlinks
+    RewriteRule (^|/)\.(?!well-known/) - [F,L]
 
-    # 3. Block access to sensitive system directories and files
-    RewriteRule ^(database|storage|config|app|bootstrap|tests|scratch)/ - [F,L]
-    RewriteRule ^(composer\.(json|lock)|package.*\.json|phpunit\.xml|artisan)$ - [F,L]
-
-    # 4. Handle Authorization Header for API calls
+    # 3. Handle Authorization Header for API calls
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
-    # 5. Skip rewrite if the requested file or directory physically exists
+    # 4. Route mobile download center & Laravel API endpoints cleanly
+    RewriteRule ^download-app/?$ download-app.php [L,QSA]
+    RewriteRule ^app/download(/.*)?$ public/index.php [L,QSA]
+    RewriteRule ^api/v1(/.*)?$ public/index.php [L,QSA]
+    RewriteRule ^api/(user|liturgical|hymns|whatsapp)(/.*)?$ public/index.php [L,QSA]
+
+    # 5. Block access to sensitive system directories and files
+    RewriteRule ^(database|storage|config|bootstrap|tests|scratch)(/.*)?$ - [F,L]
+    RewriteRule ^app/?$ - [F,L]
+    RewriteRule ^app/(?!download(/|$)) - [F,L]
+    RewriteRule ^(composer\.(json|lock)|package.*\.json|phpunit\.xml|artisan|render\.yaml|vercel\.json)$ - [F,L]
+    RewriteRule (^|/)\.env - [F,L]
+    RewriteRule \.sql$ - [F,L]
+
+    # 6. Skip rewrite if the requested file or directory physically exists
     RewriteCond %{REQUEST_FILENAME} -f [OR]
     RewriteCond %{REQUEST_FILENAME} -d
     RewriteRule ^ - [L]
 
-    # 7. Block access to .sql and .env files safely via mod_rewrite
-    RewriteRule (^|/)\.env - [F,L]
-    RewriteRule \.sql$ - [F,L]
+    # 7. Fallback remaining pretty routes to Laravel front controller
+    RewriteRule ^ public/index.php [L,QSA]
 </IfModule>

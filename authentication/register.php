@@ -4,8 +4,6 @@ ini_set('display_errors', '1');
 ini_set('display_startup_errors', '1');
 error_reporting(E_ALL);
 
-use Illuminate\Support\Facades\RateLimiter;
-
 $pageTitle = 'تسجيل حساب جديد';
 require_once __DIR__.'/../config/config.php';
 require_once __DIR__.'/../config/database.php';
@@ -25,9 +23,6 @@ try {
 $error = '';
 $success = '';
 
-$isLaravelBound = function_exists('app') && app()->bound('request');
-$isPost = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' || ($isLaravelBound && request()->isMethod('POST'));
-
 $fullName = '';
 $phone = '';
 $email = '';
@@ -40,9 +35,9 @@ $gradeId = null;
 $classId = null;
 $deaconRank = 'إبصالتس (مرتل)';
 
-if ($isPost) {
+if (is_post_request()) {
     $fullName = sanitize($_POST['full_name'] ?? '');
-    $phone = sanitize($_POST['phone'] ?? '');
+    $phone = normalize_phone($_POST['phone'] ?? '');
     $email = sanitize($_POST['email'] ?? '');
     $password = $_POST['password'] ?? '';
     $confirmPassword = $_POST['confirm_password'] ?? '';
@@ -63,86 +58,58 @@ if ($isPost) {
 
     // Parent details (only for student accounts)
     $fatherName = ($role === 'student') ? sanitize($_POST['father_name'] ?? '') : null;
-    $fatherPhone = ($role === 'student') ? sanitize($_POST['father_phone'] ?? '') : null;
+    $fatherPhone = ($role === 'student') ? normalize_phone($_POST['father_phone'] ?? '') : null;
     $motherName = ($role === 'student') ? sanitize($_POST['mother_name'] ?? '') : null;
-    $motherPhone = ($role === 'student') ? sanitize($_POST['mother_phone'] ?? '') : null;
+    $motherPhone = ($role === 'student') ? normalize_phone($_POST['mother_phone'] ?? '') : null;
 
     $stageId = ($role === 'student' || $role === 'servant') ? filter_input(INPUT_POST, 'stage_id', FILTER_VALIDATE_INT) : null;
     $gradeId = ($role === 'student' || $role === 'servant') ? filter_input(INPUT_POST, 'grade_id', FILTER_VALIDATE_INT) : null;
     $classId = ($role === 'student' || $role === 'servant') ? filter_input(INPUT_POST, 'class_id', FILTER_VALIDATE_INT) : null;
     $csrfToken = $_POST['csrf_token'] ?? '';
 
-    $clientIp = $isLaravelBound ? request()->ip() : ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
-    $throttleKey = 'register:'.$clientIp;
-    $hasLaravelRateLimiter = function_exists('app') && app()->bound('rate_limiter');
+    $throttleKey = 'register:'.get_client_ip();
+    $remainingSeconds = rate_limit_check($throttleKey, 5, 900);
 
-    $isThrottled = false;
-    $remainingSeconds = 0;
-
-    if ($hasLaravelRateLimiter) {
-        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
-            $remainingSeconds = RateLimiter::availableIn($throttleKey);
-            $isThrottled = true;
-        }
-    } else {
-        $attempts = $_SESSION['register_attempts'][$throttleKey] ?? ['count' => 0, 'last_attempt' => 0];
-        if ($attempts['count'] >= 5 && (time() - $attempts['last_attempt']) < 900) {
-            $remainingSeconds = 900 - (time() - $attempts['last_attempt']);
-            $isThrottled = true;
-        }
-    }
-
-    if ($isThrottled) {
+    if ($remainingSeconds > 0) {
         $minutes = max(1, (int) ceil($remainingSeconds / 60));
         $error = "تم تجاوز الحد الأقصى لمحاولات التسجيل من هذا الجهاز. يرجى الانتظار {$minutes} دقيقة والمحاولة مجدداً.";
     } elseif (! verify_csrf_token($csrfToken)) {
         $error = 'رمز CSRF غير صالح.';
     } elseif (empty($fullName) || empty($phone) || empty($password)) {
         $error = 'يرجى ملء جميع الحقول الأساسية (الاسم، الهاتف، وكلمة المرور).';
+    } elseif (! is_valid_egyptian_phone($phone)) {
+        $error = 'رقم الهاتف الشخصي غير صحيح. يجب أن يكون 11 رقماً ويبدأ بـ 010 أو 011 أو 012 أو 015.';
     } elseif (strlen($password) < 8) {
         $error = 'كلمة المرور يجب أن لا تقل عن 8 أحرف لضمان حماية وأمان الحساب.';
     } elseif ($password !== $confirmPassword) {
         $error = 'كلمة المرور وتأكيد كلمة المرور غير متطابقين.';
     } elseif ($role === 'student' && (empty($stageId) || empty($gradeId) || empty($classId))) {
         $error = 'يرجى اختيار المرحلة والصف والفصل الخاص بالطالب / الشماس.';
+    } elseif ($role === 'student' && (empty($fatherPhone) || empty($motherPhone))) {
+        $error = 'يرجى إدخال رقم هاتف الأب ورقم هاتف الأم للربط التلقائي بحساب ولي الأمر.';
+    } elseif ($role === 'student' && (! is_valid_egyptian_phone($fatherPhone) || ! is_valid_egyptian_phone($motherPhone))) {
+        $error = 'رقم هاتف الأب أو الأم غير صحيح. يجب أن يكون 11 رقماً ويبدأ بـ 010 أو 011 أو 012 أو 015.';
+    } elseif ($role === 'student' && ($fatherPhone === $phone || $motherPhone === $phone)) {
+        $error = 'رقم هاتف الأب أو الأم يجب أن يكون مختلفاً عن رقم هاتف المخدوم الشخصي.';
     } else {
-        if ($hasLaravelRateLimiter) {
-            RateLimiter::hit($throttleKey, 900); // 15 minutes window
-        } else {
-            $prevCount = $_SESSION['register_attempts'][$throttleKey]['count'] ?? 0;
-            $_SESSION['register_attempts'][$throttleKey] = [
-                'count' => $prevCount + 1,
-                'last_attempt' => time(),
-            ];
-        }
+        rate_limit_hit($throttleKey, 900);
 
-        // Check duplicate phone or email
-        $checkStmt = $db->prepare("SELECT id FROM users WHERE phone = ? OR (email IS NOT NULL AND email = ? AND email != '')");
-        $checkStmt->execute([$phone, $email]);
+        // Check duplicate phone (including legacy variants) or email
+        $phoneVariants = phone_lookup_variants($phone);
+        $phonePlaceholders = implode(', ', array_fill(0, count($phoneVariants), '?'));
+        $checkStmt = $db->prepare("SELECT id FROM users WHERE phone IN ({$phonePlaceholders}) OR (email IS NOT NULL AND email = ? AND email != '')");
+        $checkStmt->execute(array_merge($phoneVariants, [$email]));
         if ($checkStmt->fetch()) {
             $error = 'رقم الهاتف أو البريد الإلكتروني مسجل بالفعل لدى مستخدم آخر.';
         } else {
-            // Handle Profile Pic Upload (MIME, Magic bytes, Extension, Max size 3MB)
+            // Handle Profile Pic Upload
             $profilePicName = 'default-avatar.png';
             if (isset($_FILES['profile_pic']) && $_FILES['profile_pic']['error'] === UPLOAD_ERR_OK) {
-                $tmpFile = $_FILES['profile_pic']['tmp_name'];
-                $fileSize = $_FILES['profile_pic']['size'];
-                $ext = strtolower(pathinfo($_FILES['profile_pic']['name'], PATHINFO_EXTENSION));
-                $allowedExts = ['jpg', 'jpeg', 'png', 'webp'];
-                $allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];
-                $finfoMime = function_exists('mime_content_type') ? mime_content_type($tmpFile) : 'image/jpeg';
-
-                if ($fileSize > 3 * 1024 * 1024) {
-                    $error = 'حجم الصورة الشخصية يجب ألا يتجاوز 3 ميجابايت.';
-                } elseif (! in_array($ext, $allowedExts, true) || ! in_array($finfoMime, $allowedMimes, true) || @getimagesize($tmpFile) === false) {
-                    $error = 'نوع ملف الصورة غير صالح. يرجى اختيار صورة حقيقية بصيغة JPG أو PNG أو WebP فقط.';
-                } else {
-                    $profileDir = UPLOAD_PATH.'profile/';
-                    if (! is_dir($profileDir)) {
-                        mkdir($profileDir, 0777, true);
-                    }
-                    $profilePicName = 'avatar_'.time().'_'.bin2hex(random_bytes(4)).'.'.$ext;
-                    move_uploaded_file($tmpFile, $profileDir.$profilePicName);
+                $uploadResult = upload_profile_image($_FILES['profile_pic'], 'avatar');
+                if ($uploadResult['error'] !== null) {
+                    $error = $uploadResult['error'];
+                } elseif ($uploadResult['filename'] !== null) {
+                    $profilePicName = $uploadResult['filename'];
                 }
             }
 
@@ -184,6 +151,11 @@ if ($isPost) {
                     // Auto link Parent and Student accounts if phone numbers match
                     if (function_exists('auto_link_parents')) {
                         auto_link_parents($newUserId);
+                    }
+
+                    // Link servant directly to selected class in servant_classes table
+                    if ($role === 'servant' && ! empty($classId)) {
+                        $db->prepare('INSERT IGNORE INTO servant_classes (servant_id, class_id) VALUES (?, ?)')->execute([$newUserId, $classId]);
                     }
 
                     if (function_exists('log_action')) {
@@ -423,24 +395,24 @@ require_once __DIR__.'/../includes/navbar.php';
                 </h4>
                 <div class="reg-form-grid">
                     <div class="form-group">
-                        <label class="form-label" for="father_name">اسم الأب بالكامل</label>
+                        <label class="form-label" for="father_name">اسم الأب بالكامل (اختياري)</label>
                         <input type="text" id="father_name" name="father_name" class="form-control" placeholder="اسم الأب الرباعي" value="<?= htmlspecialchars($_POST['father_name'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
                     </div>
                     <div class="form-group">
-                        <label class="form-label" for="father_phone">رقم هاتف الأب</label>
+                        <label class="form-label" for="father_phone">رقم هاتف الأب *</label>
                         <input type="text" id="father_phone" name="father_phone" class="form-control" placeholder="01XXXXXXXXX" value="<?= htmlspecialchars($_POST['father_phone'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
                     </div>
                     <div class="form-group">
-                        <label class="form-label" for="mother_name">اسم الأم بالكامل</label>
+                        <label class="form-label" for="mother_name">اسم الأم بالكامل (اختياري)</label>
                         <input type="text" id="mother_name" name="mother_name" class="form-control" placeholder="اسم الأم الرباعي" value="<?= htmlspecialchars($_POST['mother_name'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
                     </div>
                     <div class="form-group">
-                        <label class="form-label" for="mother_phone">رقم هاتف الأم</label>
+                        <label class="form-label" for="mother_phone">رقم هاتف الأم *</label>
                         <input type="text" id="mother_phone" name="mother_phone" class="form-control" placeholder="01XXXXXXXXX" value="<?= htmlspecialchars($_POST['mother_phone'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
                     </div>
                 </div>
                 <p style="font-size:0.82rem; color:var(--text-secondary); margin-top:0.5rem; line-height:1.5;">
-                    💡 <strong>خاصية الربط الذكي:</strong> عندما يقوم الأب أو الأم بإنشاء حساب بنفس رقم الهاتف المدخل هنا، سيتصل حسابهما بحساب الابن تلقائياً للاطلاع على تقارير القداسات والدرجات.
+                    💡 <strong>خاصية الربط الذكي برقم الهاتف:</strong> يتم ربط حساب المخدوم بحساب ولي الأمر تلقائياً عن طريق <strong>رقم الهاتف فقط</strong> (وليس الاسم لتجنب أخطاء الإملاء). إدخال رقم الأب ورقم الأم يضمن الربط التلقائي فور تسجيل أي طرف منهما.
                 </p>
             </div>
 
@@ -524,7 +496,12 @@ require_once __DIR__.'/../includes/navbar.php';
 
         // Parent Information section (for linking): visible for student role
         if (parentSec) {
-            parentSec.style.display = (currentRole === 'student') ? 'block' : 'none';
+            const isStudent = (currentRole === 'student');
+            parentSec.style.display = isStudent ? 'block' : 'none';
+            const fatherPhoneInput = document.getElementById('father_phone');
+            const motherPhoneInput = document.getElementById('mother_phone');
+            if (fatherPhoneInput) fatherPhoneInput.required = isStudent;
+            if (motherPhoneInput) motherPhoneInput.required = isStudent;
         }
 
         // Parent notice banner

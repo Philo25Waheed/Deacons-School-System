@@ -38,14 +38,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 default => 'فعالية كنسية',
             };
 
+            $eventTitle = "تم الإعلان عن {$eventTypeName}: {$title} 🚌";
+            $eventBody = "تاريخ الفعالية: {$eventDate}"
+                .($location ? " في {$location}" : '')
+                .($price > 0 ? "\nقيمة الاشتراك: {$price} جنيه" : "\nالاشتراك: مجاني")
+                .($description ? "\nالتفاصيل: {$description}" : '')
+                ."\nيمكنكم الاشتراك الآن من صفحة جدول الأنشطة.";
+
             $db->prepare("
                 INSERT INTO announcements (title, content, target_type, created_by)
                 VALUES (?, ?, 'everyone', ?)
             ")->execute([
-                "تم الإعلان عن {$eventTypeName}: {$title} 🚌",
-                "تاريخ الفعالية: {$eventDate} في {$location}. يمكنكم الاشتراك الآن من صفحة جدول الأنشطة.",
+                $eventTitle,
+                $eventBody,
                 $_SESSION['user']['id'],
             ]);
+
+            $activeUsers = $db->query("SELECT id, full_name, email FROM users WHERE status = 'active'")->fetchAll();
+            notify_and_email_users($activeUsers, $eventTitle, $eventBody, $db);
 
             $_SESSION['flash_success'] = 'تم إنشاء الفعالية ونشر الإعلان بنجاح!';
             header('Location: '.BASE_URL.'admin/events.php');

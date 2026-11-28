@@ -82,15 +82,18 @@ Click **Deploy**. Vercel will deploy your static assets to its high-speed global
 
 ---
 
-## 🗄️ Part 3: Free Database Options
+## 🗄️ Part 3: Database Configuration (MySQL)
 
-1. **SQLite (Built-in Fallback)**:
-   - The application automatically falls back to `database/database.sqlite` or `/tmp/database.sqlite` if no MySQL/PostgreSQL host is supplied.
-2. **Render PostgreSQL (Free Tier)**:
-   - Create a Free PostgreSQL database instance directly inside Render Dashboard.
-   - Copy the External/Internal Connection String into your Render Environment variables (`DB_CONNECTION=pgsql`, `DB_HOST`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`).
-3. **Aiven / Supabase / PlanetScale (Free MySQL/PostgreSQL)**:
-   - Easily connect any external free MySQL or PostgreSQL instance using the `DB_*` environment variables.
+1. **MySQL Database (Required)**:
+   - Configure your MySQL server credentials in `.env` or in your hosting provider's environment variables:
+     - `DB_CONNECTION=mysql`
+     - `DB_HOST=<your-mysql-host>`
+     - `DB_PORT=3306`
+     - `DB_DATABASE=deacons_db`
+     - `DB_USERNAME=<your-db-username>`
+     - `DB_PASSWORD=<your-db-password>`
+2. **Cloud / Hosting MySQL (Free & Paid options)**:
+   - Easily connect any external MySQL instance (Aiven, PlanetScale, Cleardb, TiDB, or cPanel/InfinityFree MySQL) using the standard `DB_*` environment variables.
 
 ---
 

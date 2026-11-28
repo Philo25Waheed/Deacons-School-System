@@ -10,8 +10,17 @@ if (! headers_sent()) {
     header('X-Content-Type-Options: nosniff');
     header('X-XSS-Protection: 1; mode=block');
     header('Referrer-Policy: strict-origin-when-cross-origin');
-    header('Permissions-Policy: camera=(self), microphone=(), geolocation=()');
+    header('Permissions-Policy: camera=(self), microphone=(self), geolocation=(self)');
 }
+$headerAuthUserId = ! empty($_SESSION['user']['id']) ? (int) $_SESSION['user']['id'] : 0;
+$headerClearPrivateCache = ! empty($_SESSION['mobile_clear_private_cache']) || isset($_GET['logged_out']);
+if (isset($_SESSION['mobile_clear_private_cache'])) {
+    unset($_SESSION['mobile_clear_private_cache']);
+}
+$reverbKey = (string) (function_exists('env') ? env('REVERB_APP_KEY', '') : '');
+$reverbHost = (string) (function_exists('env') ? env('REVERB_HOST', 'localhost') : 'localhost');
+$reverbPort = (string) (function_exists('env') ? env('REVERB_PORT', '8080') : '8080');
+$reverbScheme = (string) (function_exists('env') ? env('REVERB_SCHEME', 'https') : 'https');
 ?>
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -19,11 +28,24 @@ if (! headers_sent()) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="base-url" content="<?= BASE_URL ?>">
+    <meta name="csrf-token" content="<?= htmlspecialchars(generate_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
+    <meta name="auth-user-id" content="<?= $headerAuthUserId ?>">
+    <meta name="mobile-clear-cache" content="<?= $headerClearPrivateCache ? '1' : '0' ?>">
+    <?php if ($reverbKey !== '') { ?>
+        <meta name="reverb-key" content="<?= htmlspecialchars($reverbKey, ENT_QUOTES, 'UTF-8') ?>">
+        <meta name="reverb-host" content="<?= htmlspecialchars($reverbHost, ENT_QUOTES, 'UTF-8') ?>">
+        <meta name="reverb-port" content="<?= htmlspecialchars($reverbPort, ENT_QUOTES, 'UTF-8') ?>">
+        <meta name="reverb-scheme" content="<?= htmlspecialchars($reverbScheme, ENT_QUOTES, 'UTF-8') ?>">
+    <?php } ?>
     <title><?= isset($pageTitle) ? sanitize($pageTitle).' | '.APP_NAME : APP_NAME ?></title>
     
-    <!-- Favicon / Brand Logo -->
-    <link rel="icon" type="image/png" href="<?= BASE_URL ?>assets/images/logo.png">
-    <link rel="apple-touch-icon" href="<?= BASE_URL ?>assets/images/logo.png">
+    <!-- Favicon / Brand Logo & iOS Home Screen Icons -->
+    <link rel="icon" type="image/png" href="<?= BASE_URL ?>assets/images/icons/icon-192.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="<?= BASE_URL ?>assets/images/icons/apple-touch-icon-180.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="مدرسة الشمامسة">
+    <meta name="mobile-web-app-capable" content="yes">
     
     <!-- PWA Manifest -->
     <link rel="manifest" href="<?= BASE_URL ?>manifest.json">

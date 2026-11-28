@@ -72,6 +72,46 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $stmt = $db->prepare('INSERT INTO exams (title, description, duration_minutes, reward_points, pass_percentage, deadline, stage_id, grade_id, class_id, servant_id, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
             $stmt->execute([$title, $description, $duration, $rewardPoints, $passPercentage, $deadline, $stageId, $gradeId, $classId ?: null, $userId, $userId]);
 
+            // Notify and email targeted students and their linked parents
+            $studentSql = "SELECT id, full_name, email FROM users WHERE role = 'student' AND status = 'active'";
+            $studentParams = [];
+            if ($classId) {
+                $studentSql .= ' AND class_id = ?';
+                $studentParams[] = $classId;
+            } elseif ($gradeId) {
+                $studentSql .= ' AND grade_id = ?';
+                $studentParams[] = $gradeId;
+            } elseif ($stageId) {
+                $studentSql .= ' AND stage_id = ?';
+                $studentParams[] = $stageId;
+            }
+            $stuStmt = $db->prepare($studentSql);
+            $stuStmt->execute($studentParams);
+            $targetStudents = $stuStmt->fetchAll();
+
+            $recipients = $targetStudents;
+            if (! empty($targetStudents)) {
+                $stuIds = array_map(static fn ($s) => (int) $s['id'], $targetStudents);
+                $inPlaceholders = implode(', ', array_fill(0, count($stuIds), '?'));
+                $parStmt = $db->prepare("
+                    SELECT DISTINCT p.id, p.full_name, p.email
+                    FROM users p
+                    JOIN parent_student ps ON p.id = ps.parent_id
+                    WHERE ps.student_id IN ({$inPlaceholders})
+                      AND p.status = 'active'
+                ");
+                $parStmt->execute($stuIds);
+                $recipients = array_merge($recipients, $parStmt->fetchAll());
+            }
+
+            $examSubject = "📝 امتحان جديد: {$title}";
+            $examDetails = "تم إضافة امتحان جديد بعنوان ({$title}).\n"
+                ."المدة: {$duration} دقيقة\n"
+                ."نسبة النجاح: {$passPercentage}% | المكافأة: {$rewardPoints} طايو"
+                .($deadline ? "\nآخر موعد للتسليم: {$deadline}" : '')
+                .($description ? "\nالتفاصيل: {$description}" : '');
+            notify_and_email_users($recipients, $examSubject, $examDetails, $db);
+
             $_SESSION['flash_success'] = "تم إنشاء الامتحان بنجاح وتحديد مكافأة ({$rewardPoints} طايو) عند النجاح بنسبة ({$passPercentage}%)! يمكنك الآن إضافة الأسئلة.";
         } elseif ($action === 'delete_exam') {
             $examIdToDelete = filter_input(INPUT_POST, 'exam_id', FILTER_VALIDATE_INT);
@@ -168,6 +208,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
                 $db->prepare("UPDATE exam_results SET score = ?, status = 'completed', points_awarded = ?, servant_feedback = ? WHERE id = ?")
                     ->execute([$newScore, $awardedPointsNow, $feedback, $resultId]);
+
+                $examTitle = $examInfo['title'] ?? 'الامتحان';
+                $gradeSubject = "📊 صدور نتيجة امتحان: {$examTitle}";
+                $gradeBody = "تم اعتماد النتيجة النهائية لامتحان ({$examTitle}).\n"
+                    ."الدرجة: {$newScore} من {$res['total_marks']}"
+                    .($awardedPointsNow > 0 ? "\nمكافأة الطايو: +{$awardedPointsNow} طايو 🎉" : '')
+                    .($feedback ? "\nملاحظة الخادم: {$feedback}" : '');
+                notify_and_email_users(get_student_and_parents_recipients((int) $res['student_id'], $db), $gradeSubject, $gradeBody, $db);
 
                 $tayoMsg = ($awardedPointsNow > 0 && $alreadyAwarded == 0) ? " وتم منح الشماس ({$awardedPointsNow} طايو) لاجتياز الاختبار بنجاح 🎉" : '';
                 $_SESSION['flash_success'] = "تم رصد وتصحيح السؤال المقالي واعتماد الدرجة النهائية ({$newScore} من {$res['total_marks']}) بنجاح!{$tayoMsg}";

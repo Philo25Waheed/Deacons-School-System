@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">مدرسة الشهيد إسطفانوس</string>
+    <string name="title_activity_main">مدرسة الشهيد إسطفانوس</string>
+    <string name="package_name">org.ststephen.deaconsschool</string>
+    <string name="custom_url_scheme">org.ststephen.deaconsschool</string>
+</resources>

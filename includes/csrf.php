@@ -77,7 +77,9 @@ if (! function_exists('csrf_field')) {
     function csrf_field(): string
     {
         $token = generate_csrf_token();
+        $escaped = htmlspecialchars($token, ENT_QUOTES, 'UTF-8');
 
-        return '<input type="hidden" name="csrf_token" value="'.htmlspecialchars($token, ENT_QUOTES, 'UTF-8').'">';
+        return '<input type="hidden" name="csrf_token" value="'.$escaped.'">'
+            .'<input type="hidden" name="_token" value="'.$escaped.'">';
     }
 }

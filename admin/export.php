@@ -10,6 +10,41 @@ $db = getDB();
 $type = sanitize($_GET['type'] ?? 'students');
 
 if (isset($_GET['download']) && $_GET['download'] === '1') {
+    if ($type === 'db_backup') {
+        $backupName = 'deacons_db_backup_'.date('Y-m-d_H-i').'.sql';
+        header('Content-Type: application/sql; charset=utf-8');
+        header('Content-Disposition: attachment; filename="'.$backupName.'"');
+
+        echo "-- Deacons School System Database Backup\n";
+        echo '-- Generated at: '.date('Y-m-d H:i:s')."\n\n";
+        echo "SET FOREIGN_KEY_CHECKS = 0;\n\n";
+
+        $tables = $db->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($tables as $table) {
+            $safeTable = str_replace('`', '', (string) $table);
+            $createRow = $db->query("SHOW CREATE TABLE `{$safeTable}`")->fetch(PDO::FETCH_NUM);
+            if ($createRow && isset($createRow[1])) {
+                echo "DROP TABLE IF EXISTS `{$safeTable}`;\n";
+                echo $createRow[1].";\n\n";
+            }
+
+            $rows = $db->query("SELECT * FROM `{$safeTable}`")->fetchAll(PDO::FETCH_ASSOC);
+            if (! empty($rows)) {
+                $columns = array_map(static fn ($col) => '`'.str_replace('`', '', (string) $col).'`', array_keys($rows[0]));
+                $colList = implode(', ', $columns);
+                foreach ($rows as $row) {
+                    $vals = array_map(static fn ($val) => $val === null ? 'NULL' : $db->quote((string) $val), array_values($row));
+                    echo "INSERT INTO `{$safeTable}` ({$colList}) VALUES (".implode(', ', $vals).");\n";
+                }
+                echo "\n";
+            }
+        }
+
+        echo "SET FOREIGN_KEY_CHECKS = 1;\n";
+        log_action($_SESSION['user']['id'], 'DB_BACKUP_DOWNLOADED', "Admin downloaded SQL backup: {$backupName}");
+        exit;
+    }
+
     $filename = "deacons_export_{$type}_".date('Y-m-d').'.csv';
 
     header('Content-Type: text/csv; charset=utf-8');
@@ -138,6 +173,17 @@ require_once __DIR__.'/../includes/navbar.php';
                 </p>
                 <a href="<?= BASE_URL ?>admin/export.php?type=points&download=1" class="btn btn-secondary" style="width:100%; font-weight:800; background:#8b5cf6; color:#fff;">
                     📥 تحميل Excel (الطايو)
+                </a>
+            </div>
+
+            <div class="glass-card" style="text-align:center; padding:2rem 1.5rem; border-right:5px solid #dc2626;">
+                <div style="font-size:3rem; margin-bottom:1rem;">💾</div>
+                <h3 style="color:var(--royal-blue); margin-bottom:0.5rem;">نسخة احتياطية كاملة (SQL)</h3>
+                <p style="font-size:0.88rem; color:var(--text-secondary); margin-bottom:1.5rem;">
+                    تحميل نسخة احتياطية كاملة لقاعدة بيانات المدرسة (الجداول والبيانات) بصيغة SQL.
+                </p>
+                <a href="<?= BASE_URL ?>admin/export.php?type=db_backup&download=1" class="btn btn-danger" style="width:100%; font-weight:800;">
+                    💾 تحميل Backup (SQL)
                 </a>
             </div>
         </div>

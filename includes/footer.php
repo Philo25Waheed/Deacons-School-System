@@ -6,6 +6,13 @@
 
 <!-- Core Application Scripts -->
 <script src="<?= BASE_URL ?>assets/js/main.js?v=<?= file_exists(__DIR__.'/../assets/js/main.js') ? filemtime(__DIR__.'/../assets/js/main.js') : '1.1' ?>"></script>
+<script src="<?= BASE_URL ?>assets/js/offline-sync.js?v=<?= file_exists(__DIR__.'/../assets/js/offline-sync.js') ? filemtime(__DIR__.'/../assets/js/offline-sync.js') : '1.0' ?>"></script>
+<?php if (function_exists('env') && (string) env('REVERB_APP_KEY', '') !== '') { ?>
+<script src="<?= BASE_URL ?>assets/js/vendor/pusher.min.js"></script>
+<script src="<?= BASE_URL ?>assets/js/vendor/echo.iife.js"></script>
+<?php } ?>
+<script src="<?= BASE_URL ?>assets/js/mobile-bridge.js?v=<?= file_exists(__DIR__.'/../assets/js/mobile-bridge.js') ? filemtime(__DIR__.'/../assets/js/mobile-bridge.js') : '1.0' ?>"></script>
+<script src="<?= BASE_URL ?>assets/js/native-forms.js?v=<?= file_exists(__DIR__.'/../assets/js/native-forms.js') ? filemtime(__DIR__.'/../assets/js/native-forms.js') : '1.0' ?>"></script>
 
 <!-- Service Worker Registration for PWA Readiness -->
 <script>

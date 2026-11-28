@@ -1,7 +1,5 @@
 <?php
 
-use Illuminate\Support\Facades\RateLimiter;
-
 $pageTitle = 'تسجيل الدخول';
 require_once __DIR__.'/../config/config.php';
 require_once __DIR__.'/../config/database.php';
@@ -10,28 +8,9 @@ require_once __DIR__.'/../includes/csrf.php';
 require_once __DIR__.'/../includes/helpers.php';
 require_once __DIR__.'/../includes/auth_check.php';
 
-// Safe fallback for audit logging in case helpers.php is outdated or missing on production host
-if (! function_exists('log_action')) {
-    function log_action(?int $userId, string $action, string $details = ''): void
-    {
-        try {
-            if (function_exists('getDB')) {
-                $db = getDB();
-                $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
-                $stmt = $db->prepare('INSERT INTO audit_logs (user_id, action, details, ip_address) VALUES (?, ?, ?, ?)');
-                $stmt->execute([$userId, $action, $details, $ip]);
-            }
-        } catch (Throwable $e) {
-            // Silently fail logging to prevent blocking user actions
-        }
-    }
-}
-
 // Redirect if already logged in
 if (isLoggedIn()) {
-    $role = $_SESSION['user']['role'];
-    header('Location: '.BASE_URL."{$role}/index.php");
-    exit;
+    redirect_to_dashboard((string) ($_SESSION['user']['role'] ?? ''));
 }
 
 $error = $_SESSION['flash_error'] ?? '';
@@ -39,34 +18,16 @@ $success = $_SESSION['flash_success'] ?? '';
 unset($_SESSION['flash_error'], $_SESSION['flash_success']);
 
 $isLaravelBound = function_exists('app') && app()->bound('request');
-$isPost = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' || ($isLaravelBound && request()->isMethod('POST'));
 
-if ($isPost) {
+if (is_post_request()) {
     $loginInput = sanitize($_POST['login_input'] ?? ($isLaravelBound ? request('login_input', '') : ''));
     $password = $_POST['password'] ?? ($isLaravelBound ? request('password', '') : '');
     $csrfToken = $_POST['csrf_token'] ?? ($isLaravelBound ? request('csrf_token', '') : '');
 
-    $clientIp = $isLaravelBound ? request()->ip() : ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
-    $throttleKey = 'login:'.sha1($clientIp.'|'.strtolower($loginInput));
-    $isThrottled = false;
-    $remainingSeconds = 0;
+    $throttleKey = 'login:'.sha1(get_client_ip().'|'.strtolower($loginInput));
+    $remainingSeconds = rate_limit_check($throttleKey, 5, 300);
 
-    $hasLaravelRateLimiter = function_exists('app') && app()->bound('rate_limiter');
-
-    if ($hasLaravelRateLimiter) {
-        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
-            $remainingSeconds = RateLimiter::availableIn($throttleKey);
-            $isThrottled = true;
-        }
-    } else {
-        $attempts = $_SESSION['login_attempts'][$throttleKey] ?? ['count' => 0, 'last_attempt' => 0];
-        if ($attempts['count'] >= 5 && (time() - $attempts['last_attempt']) < 300) {
-            $remainingSeconds = 300 - (time() - $attempts['last_attempt']);
-            $isThrottled = true;
-        }
-    }
-
-    if ($isThrottled) {
+    if ($remainingSeconds > 0) {
         $minutes = max(1, (int) ceil($remainingSeconds / 60));
         $error = "تم حظر المحاولات مؤقتاً لتجاوز الحد الأقصى للمحاولات الخاطئة (5 محاولات). يرجى الانتظار {$minutes} دقيقة ثم المحاولة مجدداً.";
     } elseif (! verify_csrf_token($csrfToken)) {
@@ -75,8 +36,19 @@ if ($isPost) {
         $error = 'يرجى أدخال رقم الهاتف أو البريد الإلكتروني وكلمة المرور.';
     } else {
         $db = getDB();
-        $stmt = $db->prepare('SELECT * FROM users WHERE (email = ? OR phone = ?) LIMIT 1');
-        $stmt->execute([$loginInput, $loginInput]);
+        $isEmail = filter_var($loginInput, FILTER_VALIDATE_EMAIL) !== false;
+        if ($isEmail) {
+            $stmt = $db->prepare('SELECT * FROM users WHERE email = ? LIMIT 1');
+            $stmt->execute([$loginInput]);
+        } else {
+            $phoneVariants = phone_lookup_variants(normalize_phone($loginInput));
+            if ($phoneVariants === []) {
+                $phoneVariants = [$loginInput];
+            }
+            $placeholders = implode(', ', array_fill(0, count($phoneVariants), '?'));
+            $stmt = $db->prepare("SELECT * FROM users WHERE (email = ? OR phone IN ({$placeholders})) LIMIT 1");
+            $stmt->execute(array_merge([$loginInput], $phoneVariants));
+        }
         $user = $stmt->fetch();
 
         if ($user && password_verify($password, $user['password'])) {
@@ -87,13 +59,8 @@ if ($isPost) {
             } elseif ($user['status'] !== 'active') {
                 $error = 'حالة الحساب غير مفعلة. يرجى التواصل مع المسؤول.';
             } else {
-                // Clear throttle on successful login
-                if ($hasLaravelRateLimiter) {
-                    RateLimiter::clear($throttleKey);
-                }
-                unset($_SESSION['login_attempts'][$throttleKey]);
+                rate_limit_clear($throttleKey);
 
-                // Password match & active user -> Log in
                 session_regenerate_id(true);
                 $_SESSION['user'] = [
                     'id' => $user['id'],
@@ -107,30 +74,15 @@ if ($isPost) {
                     'class_id' => $user['class_id'],
                 ];
 
-                if (function_exists('log_action')) {
-                    log_action($user['id'], 'LOGIN_SUCCESS', 'User logged in successfully');
-                }
-
-                // Redirect based on user role
-                header('Location: '.BASE_URL."{$user['role']}/index.php");
-                exit;
+                log_action((int) $user['id'], 'LOGIN_SUCCESS', 'User logged in successfully');
+                $_SESSION['password_reset_reminder'] = user_needs_password_change((int) $user['id'], $db);
+                $_SESSION['mobile_bridge_sync_pending'] = true;
+                redirect_to_dashboard((string) $user['role']);
             }
         } else {
-            // Increment failed attempt count
-            if ($hasLaravelRateLimiter) {
-                RateLimiter::hit($throttleKey, 300);
-            } else {
-                $prevCount = $_SESSION['login_attempts'][$throttleKey]['count'] ?? 0;
-                $_SESSION['login_attempts'][$throttleKey] = [
-                    'count' => $prevCount + 1,
-                    'last_attempt' => time(),
-                ];
-            }
-
+            rate_limit_hit($throttleKey, 300);
             $error = 'بيانات الدخول غير صحيحة (رقم الهاتف/البريد أو كلمة المرور).';
-            if (function_exists('log_action')) {
-                log_action(null, 'LOGIN_FAILED', "Failed login attempt for: {$loginInput}");
-            }
+            log_action(null, 'LOGIN_FAILED', "Failed login attempt for: {$loginInput}");
         }
     }
 }

@@ -1,0 +1,52 @@
+{
+  "appId": "org.ststephen.deaconsschool",
+  "appName": "مدرسة الشهيد إسطفانوس",
+  "webDir": "mobile-shell",
+  "server": {
+    "url": "https://deacons-school-system.onrender.com",
+    "errorPath": "offline.html",
+    "cleartext": false,
+    "androidScheme": "https",
+    "allowNavigation": [
+      "deacons-school-system.onrender.com",
+      "*.onrender.com"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "allowsLinkPreview": false,
+    "scrollEnabled": true
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1500,
+      "launchAutoHide": true,
+      "backgroundColor": "#0b0f19",
+      "androidScaleType": "CENTER_CROP",
+      "showSpinner": true,
+      "spinnerColor": "#d4af37"
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#0b0f19",
+      "overlaysWebView": false
+    },
+    "PushNotifications": {
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "alert"
+      ]
+    },
+    "Keyboard": {
+      "resize": "body",
+      "style": "DARK",
+      "resizeOnFullScreen": true
+    }
+  }
+}

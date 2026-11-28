@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AppDownloadController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -8,6 +9,24 @@ Route::get('/', function () {
     $content = ob_get_clean();
 
     return response($content);
+});
+
+Route::get('/download-app', [AppDownloadController::class, 'page'])->name('app.download.page');
+Route::get('/offline.html', function () {
+    $offlinePath = base_path('offline.html');
+    if (! is_file($offlinePath)) {
+        abort(404);
+    }
+
+    return response()->file($offlinePath, [
+        'Content-Type' => 'text/html; charset=utf-8',
+        'Cache-Control' => 'public, max-age=3600',
+        'X-Content-Type-Options' => 'nosniff',
+    ]);
+})->name('app.offline');
+Route::middleware('throttle:30,1')->group(function () {
+    Route::get('/app/download/latest/{platform?}', [AppDownloadController::class, 'downloadLatest'])->name('app.download.latest');
+    Route::get('/app/download/{release}', [AppDownloadController::class, 'downloadRelease'])->name('app.download.release');
 });
 
 Route::any('{any}', function (string $any) {
@@ -71,9 +90,13 @@ Route::any('{any}', function (string $any) {
         ];
 
         if (isset($mimes[$ext])) {
+            $cacheControl = $relativePath === 'sw.js'
+                ? 'no-cache, no-store, must-revalidate'
+                : 'public, max-age=86400, stale-while-revalidate=604800';
+
             return response()->file($targetPath, [
                 'Content-Type' => $mimes[$ext],
-                'Cache-Control' => 'public, max-age=86400, stale-while-revalidate=604800',
+                'Cache-Control' => $cacheControl,
                 'X-Content-Type-Options' => 'nosniff',
             ]);
         }
@@ -81,7 +104,7 @@ Route::any('{any}', function (string $any) {
         // Only allow execution of approved PHP files
         if ($ext === 'php') {
             $allowedPrefixes = [
-                'index.php', 'login.php', 'register.php', 'logout.php', 'profile.php', 'books.php', 'forgot-password.php',
+                'index.php', 'login.php', 'register.php', 'logout.php', 'profile.php', 'books.php', 'forgot-password.php', 'download-app.php',
                 'admin/', 'servant/', 'student/', 'parent/', 'authentication/', 'api/',
             ];
 

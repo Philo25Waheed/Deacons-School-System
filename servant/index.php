@@ -10,16 +10,25 @@ require_role('servant', 'admin');
 $db = getDB();
 $servantId = $_SESSION['user']['id'];
 
-// Servant assigned classes
+// Auto-sync if servant has class_id in session/users
+if (! empty($_SESSION['user']['class_id'])) {
+    $db->prepare('INSERT IGNORE INTO servant_classes (servant_id, class_id) VALUES (?, ?)')->execute([$servantId, (int) $_SESSION['user']['class_id']]);
+}
+
+// Servant assigned classes (both from servant_classes and direct class_id in users)
 $assignedClasses = $db->prepare('
-    SELECT c.id, c.name_ar as class_name, g.name_ar as grade_name, s.name_ar as stage_name
-    FROM servant_classes sc
-    JOIN classes c ON sc.class_id = c.id
+    SELECT DISTINCT c.id, c.name_ar as class_name, g.name_ar as grade_name, s.name_ar as stage_name
+    FROM classes c
     JOIN grades g ON c.grade_id = g.id
     JOIN stages s ON g.stage_id = s.id
-    WHERE sc.servant_id = ?
+    WHERE c.id IN (
+        SELECT class_id FROM servant_classes WHERE servant_id = :sid1
+        UNION
+        SELECT class_id FROM users WHERE id = :sid2 AND class_id IS NOT NULL
+    )
+    ORDER BY s.id, g.id, c.id
 ');
-$assignedClasses->execute([$servantId]);
+$assignedClasses->execute([':sid1' => $servantId, ':sid2' => $servantId]);
 $classes = $assignedClasses->fetchAll();
 
 // Total students in servant's classes

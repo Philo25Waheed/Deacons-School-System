@@ -8,6 +8,15 @@ if (isset($_SESSION['user']['id'])) {
     if (function_exists('log_action')) {
         log_action($_SESSION['user']['id'], 'LOGOUT', 'User logged out');
     }
+    try {
+        if (function_exists('getDB')) {
+            $db = getDB();
+            $db->prepare("DELETE FROM personal_access_tokens WHERE tokenable_id = ? AND name LIKE 'capacitor%'")
+                ->execute([(int) $_SESSION['user']['id']]);
+        }
+    } catch (Throwable $e) {
+        // Ignore if personal_access_tokens table is not yet migrated
+    }
 }
 
 $_SESSION = [];
@@ -23,5 +32,6 @@ if (ini_get('session.use_cookies')) {
 session_destroy();
 session_start();
 $_SESSION['flash_success'] = 'تم تسجيل الخروج بنجاح.';
-header('Location: '.BASE_URL.'authentication/login.php');
+$_SESSION['mobile_clear_private_cache'] = true;
+header('Location: '.BASE_URL.'authentication/login.php?logged_out=1');
 exit;

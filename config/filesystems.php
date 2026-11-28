@@ -15,6 +15,8 @@ return [
 
     'default' => env('FILESYSTEM_DISK', 'local'),
 
+    'apk_disk' => env('FILESYSTEM_APK_DISK', 'releases'),
+
     /*
     |--------------------------------------------------------------------------
     | Filesystem Disks
@@ -34,6 +36,14 @@ return [
             'driver' => 'local',
             'root' => storage_path('app/private'),
             'serve' => true,
+            'throw' => false,
+            'report' => false,
+        ],
+
+        'releases' => [
+            'driver' => 'local',
+            'root' => storage_path('app/private/releases'),
+            'visibility' => 'private',
             'throw' => false,
             'report' => false,
         ],

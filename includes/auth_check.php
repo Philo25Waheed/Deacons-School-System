@@ -30,6 +30,22 @@ if (! function_exists('require_login')) {
     }
 }
 
+if (! function_exists('redirect_to_dashboard')) {
+    /**
+     * Redirect the user to their role-specific dashboard (or login if unknown).
+     */
+    function redirect_to_dashboard(string $role): void
+    {
+        $allowedDashboards = ['admin', 'servant', 'student', 'parent'];
+        $target = in_array($role, $allowedDashboards, true)
+            ? BASE_URL."{$role}/index.php"
+            : BASE_URL.'authentication/login.php';
+
+        header('Location: '.$target);
+        exit;
+    }
+}
+
 if (! function_exists('require_role')) {
     function require_role(string ...$roles): void
     {
@@ -37,26 +53,7 @@ if (! function_exists('require_role')) {
         $userRole = $_SESSION['user']['role'] ?? '';
         if (! in_array($userRole, $roles, true)) {
             $_SESSION['flash_error'] = 'ليس لديك صلاحية للوصول إلى هذه الصفحة.';
-
-            // Redirect to their assigned dashboard
-            switch ($userRole) {
-                case 'admin':
-                    header('Location: '.BASE_URL.'admin/index.php');
-                    break;
-                case 'servant':
-                    header('Location: '.BASE_URL.'servant/index.php');
-                    break;
-                case 'student':
-                    header('Location: '.BASE_URL.'student/index.php');
-                    break;
-                case 'parent':
-                    header('Location: '.BASE_URL.'parent/index.php');
-                    break;
-                default:
-                    header('Location: '.BASE_URL.'authentication/login.php');
-                    break;
-            }
-            exit;
+            redirect_to_dashboard($userRole);
         }
     }
 }

@@ -325,6 +325,9 @@ require __DIR__.'/includes/navbar.php';
         <a href="<?= BASE_URL ?>authentication/register.php" class="btn btn-gold hero-btn-gold">
             📝 إنشاء حساب جديد
         </a>
+        <a href="<?= BASE_URL ?>download-app" class="btn btn-secondary hero-btn-primary" style="border-color:var(--royal-blue); color:var(--royal-blue);">
+            📱 تحميل تطبيق الموبايل
+        </a>
     </div>
 </section>
 

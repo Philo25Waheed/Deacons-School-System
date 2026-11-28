@@ -1392,5 +1392,16 @@ body.sidebar-open {
   }
 }
 
+/* Native Capacitor Shell Enhancements (Safe Areas & Touch UX) */
+html.is-native-app body {
+  overscroll-behavior-y: contain;
+  -webkit-tap-highlight-color: transparent;
+  padding-bottom: var(--safe-bottom);
+}
+
+html.is-native-app .main-content {
+  padding-bottom: calc(1.75rem + var(--safe-bottom)) !important;
+}
+
 
 

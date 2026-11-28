@@ -25,3 +25,13 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Mobile Release Signing Keys, Credentials & Binaries
+*.jks
+*.keystore
+android/keystore.properties
+android/app/google-services.json
+ios/App/App/GoogleService-Info.plist
+storage/app/private/releases/*.apk
+storage/app/private/releases/**/*.apk
+storage/app/firebase/
