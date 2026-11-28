@@ -3,12 +3,12 @@
   "appName": "مدرسة الشهيد إسطفانوس",
   "webDir": "mobile-shell",
   "server": {
-    "url": "https://deacons-school-system.onrender.com",
+    "url": "https://saint-stephen-deacon-school.gt.tc",
     "errorPath": "offline.html",
     "cleartext": false,
     "androidScheme": "https",
     "allowNavigation": [
-      "deacons-school-system.onrender.com",
+      "saint-stephen-deacon-school.gt.tc",
       "*.onrender.com"
     ]
   },
